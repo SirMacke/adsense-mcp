@@ -31,8 +31,11 @@ and [token revocation](https://developers.google.com/identity/protocols/oauth2/n
 Replace it in Google Cloud, in the project that owns the OAuth client:
 
 1. Open the [Clients page](https://console.developers.google.com/auth/clients),
-   select the client, and select **Add Secret**.
-2. Put the new secret in your MCP configuration and check that it works.
+   select the client, and select **Add Secret**. Google allows two secrets, so
+   with two you must disable and delete one first.
+2. Put the new secret in your MCP configuration and check that it works. Also
+   replace it in the downloaded client JSON file, or the next one-time
+   authorization fails.
 3. Select **Disable** next to the old secret, then delete it. The old secret
    keeps working until you disable it.
 
