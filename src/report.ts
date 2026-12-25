@@ -1,4 +1,5 @@
 export const DEFAULT_ROW_LIMIT = 1000;
+export const MAX_ROW_LIMIT = 100_000; // Google's own maximum for one report
 
 // The MCP SDK's stdio client closes the connection when a message passes 10 MiB. Staying at
 // 8 MiB leaves room for the JSON-RPC envelope and for other messages in the client's buffer.
@@ -38,7 +39,9 @@ export function limitReport(report: ReportResult, limit: number): ReportResult {
   });
 
   const byLimit = matchedRows > rows.length
-    ? withRows(rows, "Pass a higher limit, or narrow the report, to see the rest.")
+    ? withRows(rows, limit < MAX_ROW_LIMIT
+      ? "Pass a higher limit, or narrow the report, to see the rest."
+      : "This is the highest limit. Use a shorter period, fewer dimensions or a filter to see the rest.")
     : report;
   if (wireBytes(JSON.stringify(byLimit)) <= MAX_MESSAGE_BYTES) return byLimit;
 

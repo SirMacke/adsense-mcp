@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { limitReport, MAX_MESSAGE_BYTES, toMessageText } from "../src/report.js";
+import { limitReport, MAX_MESSAGE_BYTES, MAX_ROW_LIMIT, toMessageText } from "../src/report.js";
 
 const rows = (count: number, value = "x") => Array.from({ length: count }, () => ({ cells: [{ value }] }));
 
@@ -20,4 +20,10 @@ test("fills the message without passing its limit", () => {
   const text = toMessageText(limitReport({ totalMatchedRows: "9000", rows: rows(9000, '"\\é'.repeat(300)) }, 100_000));
   const bytes = Buffer.byteLength(JSON.stringify(text));
   assert.ok(bytes <= MAX_MESSAGE_BYTES && bytes > MAX_MESSAGE_BYTES * 0.99, `${bytes} bytes`);
+});
+
+test("does not suggest a higher limit than the highest one", () => {
+  const report = { totalMatchedRows: "250000", rows: [{ cells: [] }] };
+  assert.match(String(limitReport(report, MAX_ROW_LIMIT - 1).truncated), /Pass a higher limit/);
+  assert.doesNotMatch(String(limitReport(report, MAX_ROW_LIMIT).truncated), /Pass a higher limit/);
 });

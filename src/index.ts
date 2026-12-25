@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { AdSenseClient, configFromEnv } from "./adsense.js";
-import { DEFAULT_ROW_LIMIT, limitReport, toMessageText } from "./report.js";
+import { DEFAULT_ROW_LIMIT, limitReport, MAX_ROW_LIMIT, toMessageText } from "./report.js";
 
 const client = new AdSenseClient(configFromEnv());
 const server = new McpServer({ name: "adsense-mcp", version: "0.3.0" });
@@ -36,7 +36,7 @@ const paginationSchema = {
   pageToken: z.string().min(1).optional().describe("Token from a previous response for the next page."),
 };
 const reportSettingsSchema = {
-  limit: z.number().int().min(1).max(100000).default(DEFAULT_ROW_LIMIT).describe(`Maximum number of rows to return (default ${DEFAULT_ROW_LIMIT}). When rows are left out, the result starts with a "truncated" note that gives the number of matching rows. A very large result is cut further to fit in one message.`),
+  limit: z.number().int().min(1).max(MAX_ROW_LIMIT).default(DEFAULT_ROW_LIMIT).describe(`Maximum number of rows to return (default ${DEFAULT_ROW_LIMIT}). When rows are left out, the result starts with a "truncated" note that gives the number of matching rows. A very large result is cut further to fit in one message.`),
   dateRange: z.string().optional().describe("Preset date range such as TODAY, YESTERDAY, LAST_7_DAYS, MONTH_TO_DATE, CUSTOM."),
   startDate: z.string().optional().describe("Custom start date in YYYY-MM-DD."),
   endDate: z.string().optional().describe("Custom end date in YYYY-MM-DD."),
