@@ -105,6 +105,10 @@ Account-level tools discover the configured or first accessible account when `ac
 
 Example report request: `metrics: ["ESTIMATED_EARNINGS", "PAGE_VIEWS", "CLICKS"]`, `dimensions: ["DATE", "COUNTRY_NAME"]`, `dateRange: "LAST_7_DAYS"`, `orderBy: ["-ESTIMATED_EARNINGS"]`.
 
+Both report tools return at most 1,000 rows unless you pass a higher `limit` (up to 100,000). When rows are left out, the result starts with a `truncated` note that gives the number of matching rows. A result that would be too large for one MCP message (about 8 MiB) is cut to the rows that fit, whatever the `limit`.
+
+A parameter that a tool does not know is an error, so a misspelt name is not silently ignored.
+
 The server returns structured JSON. The API's duplicate CSV report methods are intentionally omitted because agents can transform the structured response when CSV is needed.
 
 ## Verify
