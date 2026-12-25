@@ -1,7 +1,8 @@
 const API_ROOT = "https://adsense.googleapis.com/v2";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-// Below the MCP SDK client's default of 60 seconds per call, so the caller sees this error and not its own timeout.
-const REQUEST_TIMEOUT_MS = 45_000;
+// For a whole tool call, which can take several requests. Below the MCP SDK client's default of
+// 60 seconds, so the caller sees this error and not its own timeout.
+const CALL_TIMEOUT_MS = 45_000;
 
 export type FetchLike = typeof fetch;
 
@@ -107,8 +108,8 @@ function summarizeBody(body: string): string {
   if (parseJson(body) !== undefined) return body;
   const text = body
     .slice(0, 20_000)
-    .replace(/<(style|script)\b.*?<\/\1>/gis, " ")
-    .replace(/<[^>]*>/g, " ")
+    .replace(/<(style|script)\b.*?(?:<\/\1>|$)/gis, " ")
+    .replace(/<[^<>]*>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (!text) return "(no readable text in the response)";
@@ -121,7 +122,7 @@ export class AdSenseClient {
   constructor(
     private readonly config: AdSenseConfig,
     private readonly fetchImpl: FetchLike = fetch,
-    private readonly timeoutMs = REQUEST_TIMEOUT_MS,
+    private readonly timeoutMs = CALL_TIMEOUT_MS,
   ) {
     this.token = config.accessToken;
     if (this.token) this.tokenExpiresAt = Infinity; // caller-supplied token: no refresh_token to renew it with
@@ -136,31 +137,26 @@ export class AdSenseClient {
   }
 
   async listPayments(account?: string) {
-    const resolvedAccount = account ?? (await this.defaultAccount());
-    return this.request(`/${resolvedAccount}/payments`);
+    return this.requestForAccount(account, (resolvedAccount) => `/${resolvedAccount}/payments`);
   }
 
   async listChildAccounts(input: AccountPageParams = {}) {
     const { account, ...params } = input;
-    const resolvedAccount = account ?? (await this.defaultAccount());
-    return this.request(withQuery(`/${resolvedAccount}:listChildAccounts`, params));
+    return this.requestForAccount(account, (resolvedAccount) => withQuery(`/${resolvedAccount}:listChildAccounts`, params));
   }
 
   async getAdBlockingRecoveryTag(account?: string) {
-    const resolvedAccount = account ?? (await this.defaultAccount());
-    return this.request(`/${resolvedAccount}/adBlockingRecoveryTag`);
+    return this.requestForAccount(account, (resolvedAccount) => `/${resolvedAccount}/adBlockingRecoveryTag`);
   }
 
   async listAlerts(input: { account?: string; languageCode?: string } = {}) {
     const { account, ...params } = input;
-    const resolvedAccount = account ?? (await this.defaultAccount());
-    return this.request(withQuery(`/${resolvedAccount}/alerts`, params));
+    return this.requestForAccount(account, (resolvedAccount) => withQuery(`/${resolvedAccount}/alerts`, params));
   }
 
   async listPolicyIssues(input: AccountPageParams = {}) {
     const { account, ...params } = input;
-    const resolvedAccount = account ?? (await this.defaultAccount());
-    return this.request(withQuery(`/${resolvedAccount}/policyIssues`, params));
+    return this.requestForAccount(account, (resolvedAccount) => withQuery(`/${resolvedAccount}/policyIssues`, params));
   }
 
   async getPolicyIssue(name: string) {
@@ -169,8 +165,7 @@ export class AdSenseClient {
 
   async listSites(input: AccountPageParams = {}) {
     const { account, ...params } = input;
-    const resolvedAccount = account ?? (await this.defaultAccount());
-    return this.request(withQuery(`/${resolvedAccount}/sites`, params));
+    return this.requestForAccount(account, (resolvedAccount) => withQuery(`/${resolvedAccount}/sites`, params));
   }
 
   async getSite(name: string) {
@@ -179,8 +174,7 @@ export class AdSenseClient {
 
   async listAdClients(input: AccountPageParams = {}) {
     const { account, ...params } = input;
-    const resolvedAccount = account ?? (await this.defaultAccount());
-    return this.request(withQuery(`/${resolvedAccount}/adclients`, params));
+    return this.requestForAccount(account, (resolvedAccount) => withQuery(`/${resolvedAccount}/adclients`, params));
   }
 
   async getAdClient(name: string) {
@@ -234,8 +228,7 @@ export class AdSenseClient {
 
   async listSavedReports(input: AccountPageParams = {}) {
     const { account, ...params } = input;
-    const resolvedAccount = account ?? (await this.defaultAccount());
-    return this.request(withQuery(`/${resolvedAccount}/reports/saved`, params));
+    return this.requestForAccount(account, (resolvedAccount) => withQuery(`/${resolvedAccount}/reports/saved`, params));
   }
 
   async getSavedReport(name: string) {
@@ -248,14 +241,22 @@ export class AdSenseClient {
   }
 
   async generateReport(input: Record<string, unknown>) {
-    const account = String(input.account ?? (await this.defaultAccount()));
-    const { account: _account, ...params } = input;
-    return this.request(withReportQuery(`/${account}/reports:generate`, params));
+    const { account, ...params } = input;
+    return this.requestForAccount(account as string | undefined, (resolvedAccount) => withReportQuery(`/${resolvedAccount}/reports:generate`, params));
   }
 
-  private async defaultAccount(): Promise<string> {
+  private async requestForAccount(account: string | undefined, path: (account: string) => string) {
+    const deadline = this.startDeadline();
+    return this.request(path(account ?? (await this.defaultAccount(deadline))), deadline);
+  }
+
+  private startDeadline(): AbortSignal {
+    return AbortSignal.timeout(this.timeoutMs);
+  }
+
+  private async defaultAccount(deadline: AbortSignal): Promise<string> {
     if (this.config.account) return this.configuredAccount(this.config.account);
-    const result = (await this.listAccounts()) as { accounts?: Array<{ name?: string }> };
+    const result = (await this.request("/accounts", deadline)) as { accounts?: Array<{ name?: string }> };
     const account = result.accounts?.[0]?.name;
     if (!account) throw new Error("No AdSense accounts are available. Set ADSENSE_ACCOUNT or authorize an account with the AdSense API.");
     return account;
@@ -269,13 +270,13 @@ export class AdSenseClient {
     throw new Error("ADSENSE_ACCOUNT must look like accounts/pub-1234567890123456.");
   }
 
-  private async request(path: string) {
+  private async request(path: string, deadline = this.startDeadline()) {
     const url = `${API_ROOT}${path}`;
-    let reply = await this.send(url, { headers: { Authorization: `Bearer ${await this.getToken()}` } });
+    let reply = await this.send(url, { headers: { Authorization: `Bearer ${await this.getToken(deadline)}` } }, deadline);
     if (reply.status === 401 && this.canRefresh()) {
       // access token expired mid-lifetime (or was revoked) — refresh once and retry
       this.token = undefined;
-      reply = await this.send(url, { headers: { Authorization: `Bearer ${await this.getToken()}` } });
+      reply = await this.send(url, { headers: { Authorization: `Bearer ${await this.getToken(deadline)}` } }, deadline);
     }
     if (!reply.ok) throw new Error(`AdSense API request failed (${reply.status}): ${this.describeBody(reply)}`);
     const result = parseJson(reply.body);
@@ -284,10 +285,10 @@ export class AdSenseClient {
   }
 
   // Reads the whole body here so that the timeout and the network errors cover it too.
-  private async send(url: string, init: RequestInit): Promise<Reply> {
+  private async send(url: string, init: RequestInit, deadline: AbortSignal): Promise<Reply> {
     const host = new URL(url).host;
     try {
-      const response = await this.fetchImpl(url, { ...init, signal: AbortSignal.timeout(this.timeoutMs) });
+      const response = await this.fetchImpl(url, { ...init, signal: deadline });
       return { ok: response.ok, status: response.status, body: await response.text() };
     } catch (error) {
       const { name, cause } = error as Error & { cause?: Error & { code?: string; errors?: Error[] } };
@@ -308,7 +309,10 @@ export class AdSenseClient {
     const { accessToken, clientSecret, refreshToken } = this.config;
     for (const value of [accessToken, clientSecret, refreshToken, this.token]) {
       const secret = value?.trim();
-      if (secret) text = text.replaceAll(secret, "[redacted]").replaceAll(encodeURIComponent(secret), "[redacted]");
+      if (!secret) continue;
+      text = text.replaceAll(encodeURIComponent(secret), "[redacted]");
+      // Google's refresh tokens contain slashes, which JSON, HTML and URLs can each write in another way.
+      for (const slash of ["/", "\\/", "%2F", "%2f", "&#47;", "&#x2F;", "&#x2f;"]) text = text.replaceAll(secret.replaceAll("/", slash), "[redacted]");
     }
     return text.replace(/\/\/[^/\s@]+@/g, "//[redacted]@");
   }
@@ -317,7 +321,7 @@ export class AdSenseClient {
     return Boolean(this.config.clientId && this.config.clientSecret && this.config.refreshToken);
   }
 
-  private async getToken(): Promise<string> {
+  private async getToken(deadline: AbortSignal): Promise<string> {
     if (this.token && Date.now() < this.tokenExpiresAt) return this.token;
     const { clientId, clientSecret, refreshToken } = this.config;
     if (!clientId || !clientSecret || !refreshToken) {
@@ -328,11 +332,11 @@ export class AdSenseClient {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: "refresh_token" }),
-    });
+    }, deadline);
     const result = parseJson(reply.body) as { access_token?: string; expires_in?: number; error?: string } | undefined;
     if (!reply.ok) {
       const advice = result?.error === "invalid_grant"
-        ? " The refresh token has expired, was revoked, or belongs to another OAuth client. Get a new one with npm run authorize (see the README) and update ADSENSE_REFRESH_TOKEN. While an External consent screen is in Testing, refresh tokens expire after seven days."
+        ? " The refresh token has expired, was revoked, or belongs to another OAuth client. Get a new one as described in the README (https://github.com/SirMacke/adsense-mcp#readme) and update ADSENSE_REFRESH_TOKEN. While an External consent screen is in Testing, refresh tokens expire after seven days."
         : "";
       throw new Error(`OAuth token refresh failed (${reply.status}): ${this.describeBody(reply)}${advice}`);
     }

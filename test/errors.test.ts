@@ -51,14 +51,14 @@ test("says how to replace an expired or revoked refresh token", async () => {
   const client = new AdSenseClient(oauth, reply('{"error":"invalid_grant","error_description":"Token has been expired or revoked."}', 400));
   const message = await failure(client.listAccounts());
   assert.match(message, /OAuth token refresh failed \(400\).*invalid_grant/);
-  assert.match(message, /npm run authorize/);
+  assert.match(message, /Get a new one as described in the README/);
   assert.match(message, /ADSENSE_REFRESH_TOKEN/);
   assert.match(message, /seven days/);
 });
 
 test("does not suggest a new refresh token for other OAuth errors", async () => {
   const client = new AdSenseClient(oauth, reply('{"error":"invalid_client"}', 401));
-  assert.doesNotMatch(await failure(client.listAccounts()), /npm run authorize/);
+  assert.doesNotMatch(await failure(client.listAccounts()), /Get a new one/);
 });
 
 test("shortens an HTML error page to its text", async () => {
@@ -95,6 +95,39 @@ test("times out when Google does not answer, or stops halfway through an answer"
   } finally {
     server.closeAllConnections();
     server.close();
+  }
+});
+
+test("gives a call one deadline, whatever number of requests it takes", async () => {
+  // Refreshing the token and finding the account each use most of the time that the report has left.
+  let requests = 0;
+  const slow: FetchLike = async (url, init) => {
+    requests += 1;
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, 150);
+      init!.signal!.addEventListener("abort", () => { clearTimeout(timer); reject(init!.signal!.reason); });
+    });
+    return new Response(JSON.stringify(String(url).includes("oauth2") ? { access_token: "token" } : { accounts: [{ name: "accounts/pub-1" }] }));
+  };
+  const client = new AdSenseClient(oauth, slow, 400);
+  const started = Date.now();
+  assert.match(await failure(client.generateReport({ metrics: ["CLICKS"] })), /did not answer within 0\.4 seconds/);
+  assert.equal(requests, 3);
+  assert.ok(Date.now() - started < 1000);
+});
+
+test("reads a hostile error page quickly", async () => {
+  for (const page of ["<style ".repeat(3000), "<".repeat(20_000)]) {
+    const started = performance.now();
+    await failure(new AdSenseClient({ accessToken: "token" }, reply(page, 502)).listAccounts());
+    assert.ok(performance.now() - started < 1000);
+  }
+});
+
+test("removes a refresh token however its slashes are written", async () => {
+  for (const slash of ["\\/", "%2f", "&#47;", "&#x2F;"]) {
+    const echoed = oauth.refreshToken.replaceAll("/", slash);
+    assert.doesNotMatch(await failure(new AdSenseClient(oauth, reply(`<p>${echoed}</p>`, 502)).listAccounts()), /made-up-refresh/);
   }
 });
 
