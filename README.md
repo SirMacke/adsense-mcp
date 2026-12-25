@@ -8,7 +8,7 @@ The server uses the read-only `https://www.googleapis.com/auth/adsense.readonly`
 
 Requires Node.js 22 or newer.
 
-Once published, run it from an MCP client with `npx -y @sirmacke/adsense-mcp`. Configure either `ADSENSE_ACCESS_TOKEN`, or all three of `ADSENSE_CLIENT_ID`, `ADSENSE_CLIENT_SECRET`, and `ADSENSE_REFRESH_TOKEN`.
+Run it from an MCP client with `npx -y @sirmacke/adsense-mcp`. Configure either `ADSENSE_ACCESS_TOKEN`, or all three of `ADSENSE_CLIENT_ID`, `ADSENSE_CLIENT_SECRET`, and `ADSENSE_REFRESH_TOKEN`.
 
 ## Security
 
@@ -16,10 +16,10 @@ OAuth access tokens, refresh tokens, and client secrets are credentials. Keep th
 
 ## Setup
 
-1. In Google Cloud, enable **AdSense Management API** and create an OAuth Desktop client.
-2. Obtain a refresh token granted the `https://www.googleapis.com/auth/adsense.readonly` scope. Keep it secret.
-3. Copy `.env.example` to your secure environment configuration and populate either `ADSENSE_ACCESS_TOKEN` or the OAuth client ID, secret, and refresh token.
-4. Install and build:
+1. In Google Cloud, enable **AdSense Management API** and create an OAuth Desktop client. Download its JSON file.
+2. Obtain a refresh token granted the `https://www.googleapis.com/auth/adsense.readonly` scope, for example with the command below. Keep it secret.
+3. Set either `ADSENSE_ACCESS_TOKEN` or the OAuth client ID, secret, and refresh token as environment variables in your MCP client's configuration. `.env.example` lists all the names. The server does not read a `.env` file.
+4. Only when running from a source checkout, install and build:
 
 ```sh
 npm install
@@ -28,15 +28,27 @@ npm run build
 
 ### One-time OAuth authorization (without gcloud)
 
-Download the OAuth **Desktop** client JSON from Google Cloud, then run:
+Set the path of the downloaded OAuth **Desktop** client JSON and the path where the token file should be saved, in an existing private folder. Then run the command.
+
+macOS or Linux:
+
+```sh
+export ADSENSE_OAUTH_CLIENT_FILE="$HOME/secure/adsense-client.json"
+export ADSENSE_TOKEN_FILE="$HOME/secure/adsense-oauth.json"
+npx -y -p "@sirmacke/adsense-mcp" adsense-mcp-authorize
+```
+
+Windows PowerShell:
 
 ```powershell
 $env:ADSENSE_OAUTH_CLIENT_FILE = "C:\secure\adsense-client.json"
 $env:ADSENSE_TOKEN_FILE = "C:\secure\adsense-oauth.json"
-npm run authorize
+npx -y -p "@sirmacke/adsense-mcp" adsense-mcp-authorize
 ```
 
-The command opens the Google consent screen on a localhost callback and saves the client ID, client secret, and refresh token only in the private token file. Copy those values to the `ADSENSE_CLIENT_ID`, `ADSENSE_CLIENT_SECRET`, and `ADSENSE_REFRESH_TOKEN` fields of the MCP configuration. Do not leave an External consent screen in Testing: its refresh tokens expire after seven days.
+In a source checkout, `npm run authorize` does the same.
+
+The command prints a link to the Google consent screen, and on Windows also opens it. Open the link on the same computer, because Google sends the answer to a localhost callback. The client ID, client secret, and refresh token are saved only in the token file. On macOS and Linux only your user can read that file; on Windows its privacy depends on the folder. Copy those values to the `ADSENSE_CLIENT_ID`, `ADSENSE_CLIENT_SECRET`, and `ADSENSE_REFRESH_TOKEN` fields of the MCP configuration. Do not leave an External consent screen in Testing: its refresh tokens expire after seven days.
 
 ## Claude Desktop
 
