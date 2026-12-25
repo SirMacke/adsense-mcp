@@ -1,5 +1,7 @@
 const API_ROOT = "https://adsense.googleapis.com/v2";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
+// Below the MCP SDK client's default of 60 seconds per call, so the caller sees this error and not its own timeout.
+const REQUEST_TIMEOUT_MS = 45_000;
 
 export type FetchLike = typeof fetch;
 
@@ -85,10 +87,42 @@ function withReportQuery(path: string, input: Record<string, unknown>): string {
   return `${path}${query ? `?${query}` : ""}`;
 }
 
+interface Reply {
+  ok: boolean;
+  status: number;
+  body: string;
+}
+
+function parseJson(body: string): any {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+}
+
+// Google's JSON errors are short and useful, so they stay whole. Anything else, such as a
+// proxy's HTML page, is cut down to the start of its text.
+function summarizeBody(body: string): string {
+  if (parseJson(body) !== undefined) return body;
+  const text = body
+    .slice(0, 20_000)
+    .replace(/<(style|script)\b.*?<\/\1>/gis, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text) return "(no readable text in the response)";
+  return text.length > 200 ? `${text.slice(0, 200)}...` : text;
+}
+
 export class AdSenseClient {
   private token?: string;
   private tokenExpiresAt = 0;
-  constructor(private readonly config: AdSenseConfig, private readonly fetchImpl: FetchLike = fetch) {
+  constructor(
+    private readonly config: AdSenseConfig,
+    private readonly fetchImpl: FetchLike = fetch,
+    private readonly timeoutMs = REQUEST_TIMEOUT_MS,
+  ) {
     this.token = config.accessToken;
     if (this.token) this.tokenExpiresAt = Infinity; // caller-supplied token: no refresh_token to renew it with
   }
@@ -220,26 +254,63 @@ export class AdSenseClient {
   }
 
   private async defaultAccount(): Promise<string> {
-    if (this.config.account) return this.config.account;
+    if (this.config.account) return this.configuredAccount(this.config.account);
     const result = (await this.listAccounts()) as { accounts?: Array<{ name?: string }> };
     const account = result.accounts?.[0]?.name;
     if (!account) throw new Error("No AdSense accounts are available. Set ADSENSE_ACCOUNT or authorize an account with the AdSense API.");
     return account;
   }
 
+  private configuredAccount(account: string): string {
+    if (/^accounts\/[^/]+$/.test(account)) return account;
+    // AdSense shows the bare publisher ID, so accept it as it is copied from there.
+    if (/^pub-\d+$/.test(account)) return `accounts/${account}`;
+    // The value is not repeated: a token pasted into the wrong setting would end up in the conversation.
+    throw new Error("ADSENSE_ACCOUNT must look like accounts/pub-1234567890123456.");
+  }
+
   private async request(path: string) {
-    const token = await this.getToken();
-    const response = await this.fetchImpl(`${API_ROOT}${path}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (response.status === 401 && this.canRefresh()) {
+    const url = `${API_ROOT}${path}`;
+    let reply = await this.send(url, { headers: { Authorization: `Bearer ${await this.getToken()}` } });
+    if (reply.status === 401 && this.canRefresh()) {
       // access token expired mid-lifetime (or was revoked) — refresh once and retry
       this.token = undefined;
-      const retryToken = await this.getToken();
-      const retry = await this.fetchImpl(`${API_ROOT}${path}`, { headers: { Authorization: `Bearer ${retryToken}` } });
-      if (!retry.ok) throw new Error(`AdSense API request failed (${retry.status}): ${await retry.text()}`);
-      return retry.json();
+      reply = await this.send(url, { headers: { Authorization: `Bearer ${await this.getToken()}` } });
     }
-    if (!response.ok) throw new Error(`AdSense API request failed (${response.status}): ${await response.text()}`);
-    return response.json();
+    if (!reply.ok) throw new Error(`AdSense API request failed (${reply.status}): ${this.describeBody(reply)}`);
+    const result = parseJson(reply.body);
+    if (result === undefined) throw new Error(`AdSense API returned a response that is not JSON (${reply.status}): ${this.describeBody(reply)}`);
+    return result;
+  }
+
+  // Reads the whole body here so that the timeout and the network errors cover it too.
+  private async send(url: string, init: RequestInit): Promise<Reply> {
+    const host = new URL(url).host;
+    try {
+      const response = await this.fetchImpl(url, { ...init, signal: AbortSignal.timeout(this.timeoutMs) });
+      return { ok: response.ok, status: response.status, body: await response.text() };
+    } catch (error) {
+      const { name, cause } = error as Error & { cause?: Error & { code?: string; errors?: Error[] } };
+      if (name === "TimeoutError") throw new Error(`${host} did not answer within ${this.timeoutMs / 1000} seconds. Try again. If this was a report, ask for fewer rows or a shorter period.`);
+      // Without a cause nothing was sent. Node's own message is left out because it quotes the rejected header, token included.
+      if (!cause) throw new Error(`Could not send the request to ${host}. Check that the access token has no line breaks or other invalid characters.`);
+      const reason = [cause.code, cause.message || cause.errors?.[0]?.message].filter(Boolean).join(": ");
+      throw new Error(`Could not reach ${host} (${this.redact(reason)}). Check the network connection, DNS and proxy settings.`);
+    }
+  }
+
+  private describeBody(reply: Reply): string {
+    return summarizeBody(this.redact(reply.body));
+  }
+
+  // Errors end up in the conversation, so text from outside must not carry a credential back into it.
+  private redact(text: string): string {
+    const { accessToken, clientSecret, refreshToken } = this.config;
+    for (const value of [accessToken, clientSecret, refreshToken, this.token]) {
+      const secret = value?.trim();
+      if (secret) text = text.replaceAll(secret, "[redacted]").replaceAll(encodeURIComponent(secret), "[redacted]");
+    }
+    return text.replace(/\/\/[^/\s@]+@/g, "//[redacted]@");
   }
 
   private canRefresh(): boolean {
@@ -253,14 +324,19 @@ export class AdSenseClient {
       if (this.token) return this.token; // expired caller-supplied token and nothing to refresh it with — let the API 401
       throw new Error("Configure ADSENSE_ACCESS_TOKEN or ADSENSE_CLIENT_ID, ADSENSE_CLIENT_SECRET, and ADSENSE_REFRESH_TOKEN.");
     }
-    const response = await this.fetchImpl(TOKEN_URL, {
+    const reply = await this.send(TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: "refresh_token" }),
     });
-    if (!response.ok) throw new Error(`OAuth token refresh failed (${response.status}): ${await response.text()}`);
-    const result = (await response.json()) as { access_token?: string; expires_in?: number };
-    if (!result.access_token) throw new Error("OAuth token response did not contain access_token.");
+    const result = parseJson(reply.body) as { access_token?: string; expires_in?: number; error?: string } | undefined;
+    if (!reply.ok) {
+      const advice = result?.error === "invalid_grant"
+        ? " The refresh token has expired, was revoked, or belongs to another OAuth client. Get a new one with npm run authorize (see the README) and update ADSENSE_REFRESH_TOKEN. While an External consent screen is in Testing, refresh tokens expire after seven days."
+        : "";
+      throw new Error(`OAuth token refresh failed (${reply.status}): ${this.describeBody(reply)}${advice}`);
+    }
+    if (!result?.access_token) throw new Error("OAuth token response did not contain access_token.");
     this.token = result.access_token;
     // refresh 60s early so a near-expiry token never gets used for a real request
     this.tokenExpiresAt = Date.now() + Math.max((result.expires_in ?? 3600) - 60, 0) * 1000;
