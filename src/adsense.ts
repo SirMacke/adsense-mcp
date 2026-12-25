@@ -21,12 +21,14 @@ interface AccountPageParams extends PageParams {
 }
 
 export function configFromEnv(env = process.env): AdSenseConfig {
+  // MCPB hosts can pass an unfilled optional setting on as its literal ${user_config.*} placeholder.
+  const setting = (value?: string) => (!value?.trim() || /^\$\{user_config\.[^}]*\}$/.test(value) ? undefined : value);
   return {
-    accessToken: env.ADSENSE_ACCESS_TOKEN,
-    clientId: env.ADSENSE_CLIENT_ID,
-    clientSecret: env.ADSENSE_CLIENT_SECRET,
-    refreshToken: env.ADSENSE_REFRESH_TOKEN,
-    account: env.ADSENSE_ACCOUNT,
+    accessToken: setting(env.ADSENSE_ACCESS_TOKEN),
+    clientId: setting(env.ADSENSE_CLIENT_ID),
+    clientSecret: setting(env.ADSENSE_CLIENT_SECRET),
+    refreshToken: setting(env.ADSENSE_REFRESH_TOKEN),
+    account: setting(env.ADSENSE_ACCOUNT),
   };
 }
 

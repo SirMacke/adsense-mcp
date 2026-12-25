@@ -6,10 +6,10 @@
   "description": "Read AdSense accounts, inventory, payments, policy, and reports through MCP.",
   "author": { "name": "SirMacke" },
   "server": {
-    "type": "binary",
+    "type": "node",
     "entry_point": "server/index.js",
     "mcp_config": {
-      "command": "C:\\Program Files\\nodejs\\node.exe",
+      "command": "node",
       "args": ["${__dirname}/server/index.js"],
       "env": {
         "ADSENSE_ACCESS_TOKEN": "${user_config.access_token}",
@@ -17,15 +17,18 @@
         "ADSENSE_CLIENT_SECRET": "${user_config.client_secret}",
         "ADSENSE_REFRESH_TOKEN": "${user_config.refresh_token}",
         "ADSENSE_ACCOUNT": "${user_config.account}"
+      },
+      "platform_overrides": {
+        "win32": { "command": "C:\\Program Files\\nodejs\\node.exe" }
       }
     }
   },
   "user_config": {
-    "access_token": { "type": "string", "title": "OAuth access token", "description": "Optional short-lived access token. Prefer the refresh-token settings below for persistent access.", "sensitive": true, "required": false },
-    "client_id": { "type": "string", "title": "OAuth client ID", "description": "Google Cloud OAuth desktop application's client ID.", "required": false },
-    "client_secret": { "type": "string", "title": "OAuth client secret", "description": "Google Cloud OAuth desktop application's client secret.", "sensitive": true, "required": false },
-    "refresh_token": { "type": "string", "title": "OAuth refresh token", "description": "OAuth token granted the AdSense read-only scope.", "sensitive": true, "required": false },
-    "account": { "type": "string", "title": "AdSense account", "description": "Optional account resource name, e.g. accounts/pub-123. The first accessible account is used when blank.", "required": false }
+    "access_token": { "type": "string", "title": "OAuth access token", "description": "Optional short-lived access token. Prefer the refresh-token settings below for persistent access.", "sensitive": true, "required": false, "default": "" },
+    "client_id": { "type": "string", "title": "OAuth client ID", "description": "Google Cloud OAuth desktop application's client ID.", "required": false, "default": "" },
+    "client_secret": { "type": "string", "title": "OAuth client secret", "description": "Google Cloud OAuth desktop application's client secret.", "sensitive": true, "required": false, "default": "" },
+    "refresh_token": { "type": "string", "title": "OAuth refresh token", "description": "OAuth token granted the AdSense read-only scope.", "sensitive": true, "required": false, "default": "" },
+    "account": { "type": "string", "title": "AdSense account", "description": "Optional account resource name, e.g. accounts/pub-123. The first accessible account is used when blank.", "required": false, "default": "" }
   },
   "tools": [
     { "name": "adsense_list_accounts", "description": "List accessible AdSense accounts." },
