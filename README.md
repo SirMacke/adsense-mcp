@@ -12,7 +12,7 @@ Once published, run it from an MCP client with `npx -y @sirmacke/adsense-mcp`. C
 
 ## Security
 
-OAuth access tokens, refresh tokens, and client secrets are credentials. Keep them out of this repository, issue trackers, shell history, and MCP configuration that is shared with others. If one is exposed, revoke it in Google Cloud immediately; see [SECURITY.md](SECURITY.md).
+OAuth access tokens, refresh tokens, and client secrets are credentials. Keep them out of this repository, issue trackers, shell history, and MCP configuration that is shared with others. If a token is exposed, remove the app's access in the [Google Account](https://myaccount.google.com/linkedapps) that authorized it. If the client secret is exposed, replace it in Google Cloud and disable the old one. The steps are in [SECURITY.md](SECURITY.md).
 
 ## Setup
 
