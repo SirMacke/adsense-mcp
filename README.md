@@ -16,10 +16,16 @@ OAuth access tokens, refresh tokens, and client secrets are credentials. Keep th
 
 ## Setup
 
-1. In Google Cloud, enable **AdSense Management API** and create an OAuth Desktop client. Download its JSON file.
-2. Obtain a refresh token granted the `https://www.googleapis.com/auth/adsense.readonly` scope, for example with the command below. Keep it secret.
-3. Set either `ADSENSE_ACCESS_TOKEN` or the OAuth client ID, secret, and refresh token as environment variables in your MCP client's configuration. `.env.example` lists all the names. The server does not read a `.env` file.
-4. Only when running from a source checkout, install and build:
+1. In a Google Cloud project, enable **AdSense Management API**.
+2. Choose who may use the project's OAuth app, on its [Audience page](https://console.developers.google.com/auth/audience):
+   - **Personal**, when the Google Account that sets up the project is also the one that reads AdSense. Google offers this only for a project whose OAuth app is not configured yet.
+   - **External** otherwise. Select **Publish app** afterwards: while the app is in Testing, refresh tokens expire after seven days. Google may show an "unverified app" screen when you authorize.
+
+   See [Google's help on the audience setting](https://support.google.com/cloud/answer/15549945).
+3. Create an OAuth client of the type Desktop app, and download its JSON file.
+4. Obtain a refresh token granted the `https://www.googleapis.com/auth/adsense.readonly` scope, for example with the command below. Keep it secret.
+5. Set either `ADSENSE_ACCESS_TOKEN` or the OAuth client ID, secret, and refresh token as environment variables in your MCP client's configuration. `.env.example` lists all the names. The server does not read a `.env` file.
+6. Only when running from a source checkout, install and build:
 
 ```sh
 npm install
@@ -48,18 +54,18 @@ npx -y -p "@sirmacke/adsense-mcp" adsense-mcp-authorize
 
 In a source checkout, `npm run authorize` does the same.
 
-The command prints a link to the Google consent screen, and on Windows also opens it. Open the link on the same computer, because Google sends the answer to a localhost callback. The client ID, client secret, and refresh token are saved only in the token file. On macOS and Linux only your user can read that file; on Windows its privacy depends on the folder. Copy those values to the `ADSENSE_CLIENT_ID`, `ADSENSE_CLIENT_SECRET`, and `ADSENSE_REFRESH_TOKEN` fields of the MCP configuration. Do not leave an External consent screen in Testing: its refresh tokens expire after seven days.
+The command prints a link to the Google consent screen, and on Windows also opens it. Open the link on the same computer, because Google sends the answer to a localhost callback. The client ID, client secret, and refresh token are saved only in the token file. On macOS and Linux only your user can read that file; on Windows its privacy depends on the folder. Copy those values to the `ADSENSE_CLIENT_ID`, `ADSENSE_CLIENT_SECRET`, and `ADSENSE_REFRESH_TOKEN` fields of the MCP configuration.
 
 ## Claude Desktop
 
-Current Claude Desktop builds use extensions. Run `npm run package`, then install `build/adsense-mcp.mcpb` from Settings → Extensions → Advanced settings → Install extension. It securely prompts for the OAuth values. On installations that support classic configuration, add this instead:
+Add this to the MCP configuration, with the values from the token file:
 
 ```json
 {
   "mcpServers": {
     "adsense": {
-      "command": "node",
-      "args": ["/absolute/path/to/adsense-mcp/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "@sirmacke/adsense-mcp"],
       "env": {
         "ADSENSE_CLIENT_ID": "...",
         "ADSENSE_CLIENT_SECRET": "...",
@@ -69,6 +75,8 @@ Current Claude Desktop builds use extensions. Run `npm run package`, then instal
   }
 }
 ```
+
+From a source checkout, use `"command": "node"` and `"args": ["/absolute/path/to/adsense-mcp/dist/index.js"]`. You can also build an extension there with `npm run package`, and install `build/adsense-mcp.mcpb` from Settings → Extensions → Advanced settings → Install extension. It securely prompts for the OAuth values.
 
 ## Codex
 

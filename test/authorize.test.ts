@@ -48,6 +48,10 @@ test("replaces a token file that others can read with a private one", { timeout:
   writeFileSync(tokenFile, "old");
   chmodSync(tokenFile, 0o644);
   const run = start();
+  const { port, hostname } = new URL((await run.consentUrl()).searchParams.get("redirect_uri")!);
+  const malformed = connect(Number(port), hostname);
+  malformed.write("GET // HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+  assert.match(String((await once(malformed, "data"))[0]), /^HTTP\/1\.1 400 /);
   assert.equal((await run.visit({ state: "wrong", code: "made-up-code" })).status, 400);
   assert.equal(readFileSync(tokenFile, "utf8"), "old");
   assert.equal((await run.visit({ code: "made-up-code" })).status, 200);

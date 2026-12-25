@@ -37,8 +37,9 @@ const state = randomBytes(32).toString("base64url");
 const verifier = randomBytes(64).toString("base64url");
 const challenge = createHash("sha256").update(verifier).digest("base64url");
 const server = createServer(async (request, response) => {
-  const url = new URL(request.url ?? "/", redirectUri);
-  if (url.pathname !== "/oauth2callback" || url.searchParams.get("state") !== state) return response.writeHead(400).end("Invalid OAuth callback.");
+  // null for a path such as "//", which any local program can send.
+  const url = URL.parse(request.url ?? "/", redirectUri);
+  if (url?.pathname !== "/oauth2callback" || url.searchParams.get("state") !== state) return response.writeHead(400).end("Invalid OAuth callback.");
   const code = url.searchParams.get("code");
   if (!code) {
     const reason = url.searchParams.get("error") ?? "no authorization code";
@@ -87,4 +88,5 @@ const redirectUri = `http://127.0.0.1:${port}/oauth2callback`;
 const authorizationUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
 authorizationUrl.search = new URLSearchParams({ client_id: client.client_id, redirect_uri: redirectUri, response_type: "code", scope: "https://www.googleapis.com/auth/adsense.readonly", access_type: "offline", prompt: "consent select_account", state, code_challenge: challenge, code_challenge_method: "S256" }).toString();
 console.log(`Open this URL in a browser and sign in with the AdSense account:\n${authorizationUrl}`);
-if (process.platform === "win32") spawn("cmd", ["/c", `start "" "${authorizationUrl}"`], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+// Verbatim, because Node would escape the quotes in a way that cmd does not read.
+if (process.platform === "win32") spawn("cmd", ["/c", `start "" "${authorizationUrl}"`], { detached: true, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: true }).unref();
